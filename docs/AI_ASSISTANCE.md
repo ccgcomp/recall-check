@@ -50,6 +50,13 @@ The matching tiers, the candidate statuses and the rule that only a named person
 8. **An unchecked claim in the README.** A first draft said product codes starting with 2 are "reserved for in-store use." Checked against GS1's own summary of prefixes 02 and 20 to 29, the accurate wording is that they are restricted circulation numbers, not global product codes. The README was reworded and links the source.
 9. **Rules the AI proposed that the developer must approve.** The Tier 3 thresholds were proposed by Claude while writing the matcher. They are: the brand plus at least half the product-name words, or every product-name word when no brand appears. Section 8.3 of the design says the matching rules are the developer's to set. Reviewed and approved unchanged by Cody Graham on 2026-11-19. The rule leans toward flagging more lines, because a missed product stays on the shelf while a wrong flag costs only a reviewer's rejection.
 
+### Week 3, coordinator, access gate and offline worklist
+
+10. **A half-saved decision was possible.** Reviewing the week 2 code showed that if writing the audit entry failed partway through a decision, the earlier steps stayed in the open database connection and the next commit on that connection would have saved them. Every action now runs in one transaction with its audit entry, and a test forces the audit write to fail to prove nothing is kept.
+11. **A typed name was trusted.** Week 2 recorded whatever name was typed into the review page or passed with `--by`. With the access gate, the web page uses the signed-in user and the command line asks for that person's password.
+12. **Closing could skip an unverified line.** Walking through the demo showed a recall could be closed right after a *Could not verify* outcome with nothing said about it. Closing now requires the manager's note in that case.
+13. **Targets and roles the AI proposed that the developer must approve.** Claude proposed the review targets (Class I 4 hours, Class II 24 hours, Class III 72 hours, unknown class treated as Class I) and the two roles with their permissions. Reviewed and approved unchanged by Cody Graham on 2026-11-27. The roles match the two in-store stakeholders, S1 and S2, in the Assignment 1 stakeholder table.
+
 ## Known limits of the AI step
 
 - Extraction quality is measured with the NFR-5 spot check on real notices, not assumed.

@@ -15,14 +15,16 @@ This file lists each place the built prototype differs from the Assignment 2 Sol
 | 9 | FR-8: the worklist line gives "the quantity last received". | The line shows the delivery that matched and, if there is a later one, the most recent delivery of the same item. | The matched delivery and the latest delivery can differ, and the person at the shelf needs both. | — |
 | 10 | Not covered. | Loading the purchase file requires a named person. The same file cannot be loaded twice, which is checked by its fingerprint. | Loading a file twice would create duplicate candidates. | — |
 
+| 11 | Section 7.4: "each recall gets the target the store sets." No numbers were given. | Review targets by FDA class: Class I 4 hours, Class II 24 hours, Class III 72 hours, from registration until every candidate is decided. A notice with no stated class gets the Class I target. Set in `TARGET_HOURS` in `recall_check/coordinator.py`. | The Assignment 2 feedback asked for concrete response deadlines. An unknown class must not be treated as the least urgent. | The notice list sorts by class, then due time, and flags overdue recalls. |
+| 12 | Section 7.2, E10: role-scoped access, no shared or anonymous path. Roles were not named. | Two roles. A manager loads purchase files, uploads notices, decides candidates, closes recalls, resolves offline conflicts and adds users. A floor user sees only the worklist and records outcomes. Every action checks the role inside the code that performs it, not only on the web page. | These are the two stakeholders inside the store in the Assignment 1 stakeholder table: S1, the store owner or manager, and S2, the floor or stock employee. | A name typed into a form is never trusted: the web page uses the signed-in user, and the command line asks for the person's password. |
+| 13 | Section 7.7: an offline device keeps lines and syncs later; conflicting outcomes are both kept and the manager decides. | The worklist exports as one self-contained HTML file that works with no connection. Outcomes return as a file. Syncing records open lines, skips repeats, and keeps any disagreement as a conflict for the manager. | A single file needs no app install and no server on the floor. | Closing a recall is refused while a conflict is open. |
+| 14 | Section 7.4: only a named person can close a recall, with every line closed. | Also required: a manager's note when the recall was routed to the manager, or when any line ended *Could not verify*. A recall with no candidate can be closed, and its closing summary says "No candidate identified." | Found while walking through the demo: an unverified line could otherwise be closed with nothing said about it. | The closing record always explains anything a person could not confirm. |
+| 15 | FR-11: the prior worklist is marked stale and the affected lines named. | The earlier recall's status becomes Stale and is kept, with its worklist and its closing record. The codes added and removed are recorded, and every earlier line is named as affected when the code list changed. A stale recall cannot be closed again; the follow-up happens on the expanding notice. | When the codes change, every earlier line was checked against an incomplete list. | In the demo, a delivery that was set aside under the first notice becomes a candidate under the expansion. |
+| 16 | Section 7.7: an action that cannot be logged does not take effect. | Every action runs in one database transaction with its audit entry. If any step fails, the whole action is rolled back. | Before this, a failed audit write could leave a decision half-saved. | Tested by forcing the audit write to fail. |
+
 ## Not built yet
 
-These are planned and not yet in the prototype:
-
-- **E7 coordinator rules.** Completion only by a named person with every line closed. Staleness when a recall is expanded. Class I deadlines.
-- **E10 access gate.** Until it is built, the review screen trusts the name a person types.
-- **Offline worklist (NFR-13).**
-- **Encryption at rest (NFR-8).**
+- **Encryption at rest (NFR-8).** The prototype relies on the computer's disk encryption.
 - **FR-9, the purchasing hold and returns flag.** This is out of the prototype by design.
 
 ## Known limitation added by the build
