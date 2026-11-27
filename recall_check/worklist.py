@@ -16,7 +16,7 @@ Two kinds of line:
 
 import json
 
-from . import audit, matcher
+from . import access, audit, db, matcher
 
 OUTCOMES = ("Found and pulled", "None found", "Could not verify")
 CODE_TYPES = ("upc", "other_code", "lot", "date", "date_range")
@@ -130,9 +130,9 @@ def compose(conn, candidate_id):
 
 def record_outcome(conn, worklist_line_id, outcome, person, note=""):
     """Record what a named person found at the shelf (FR-7)."""
-    person = (person or "").strip()
-    if not person:
+    if not (person or "").strip():
         raise WorklistError("an outcome must name the person who checked the shelf")
+    person = access.require(conn, person, "record_outcome")
     if outcome not in OUTCOMES:
         raise WorklistError(f"outcome must be one of {', '.join(OUTCOMES)}")
     row = conn.execute("SELECT * FROM worklist_lines WHERE worklist_line_id = ?", (worklist_line_id,)).fetchone()
@@ -140,15 +140,21 @@ def record_outcome(conn, worklist_line_id, outcome, person, note=""):
         raise WorklistError(f"worklist line {worklist_line_id} does not exist")
     if row["status"] != "Open":
         raise WorklistError(f"worklist line {worklist_line_id} is already closed: {row['status']}")
-    when = audit.now()
+    with db.transaction(conn):
+        close_line(conn, row, outcome, person, note)
+
+
+def close_line(conn, row, outcome, person, note, when=None, extra=""):
+    """Write one outcome and its audit entry. Does not commit; callers hold the transaction."""
+    when = when or audit.now()
+    line_id = row["worklist_line_id"]
     conn.execute("""UPDATE worklist_lines SET status = ?, outcome_by = ?, outcome_at = ?, outcome_note = ?
-                    WHERE worklist_line_id = ?""", (outcome, person, when, note or None, worklist_line_id))
-    audit.log(conn, person, "record_outcome", f"worklist-{worklist_line_id}",
-              f"{outcome} for {row['notice_id']}" + (f"; note: {note}" if note else ""))
+                    WHERE worklist_line_id = ?""", (outcome, person, when, note or None, line_id))
+    audit.log(conn, person, "record_outcome", f"worklist-{line_id}",
+              f"{outcome} for {row['notice_id']}" + (f"; note: {note}" if note else "") + extra)
     if outcome == "Could not verify":
         audit.log(conn, "E7 coordinator", "route_to_manager", row["notice_id"],
-                  f"worklist line {worklist_line_id}: codes on the shelf could not be verified")
-    conn.commit()
+                  f"worklist line {line_id}: codes on the shelf could not be verified")
 
 
 def lines(conn, notice_id=None, status=None):

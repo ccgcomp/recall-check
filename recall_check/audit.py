@@ -28,3 +28,15 @@ def entries(conn, object_id=None):
     else:
         rows = conn.execute("SELECT * FROM audit_log ORDER BY entry_id")
     return [dict(r) for r in rows]
+
+
+def trail(conn, notice_id):
+    """Every entry about one recall, read from the log alone (Test 6, FR-12).
+
+    Entries about the notice itself, plus entries about its candidates and
+    worklist lines, which name the notice in their basis.
+    """
+    rows = conn.execute(
+        "SELECT * FROM audit_log WHERE object_id = ? OR basis LIKE ? ORDER BY entry_id",
+        (notice_id, f"%{notice_id}%"))
+    return [dict(r) for r in rows]

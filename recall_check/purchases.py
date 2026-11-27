@@ -11,7 +11,7 @@ import os
 import re
 from datetime import date
 
-from . import audit
+from . import access, audit, db
 
 COLUMNS = [
     "invoice_date", "supplier", "invoice_number", "product_code", "description", "brand",
@@ -54,6 +54,7 @@ def import_csv(conn, path, imported_by):
     """Load a purchase file. Returns (import_id, accepted, rejected rows)."""
     if not (imported_by or "").strip():
         raise ImportError_("a named person must load the purchase file")
+    imported_by = access.require(conn, imported_by, "import_purchases")
     with open(path, "rb") as handle:
         digest = hashlib.sha256(handle.read()).hexdigest()
     if conn.execute("SELECT 1 FROM purchase_imports WHERE file_sha256 = ?", (digest,)).fetchone():
@@ -68,6 +69,11 @@ def import_csv(conn, path, imported_by):
             raise ImportError_(f"header does not match Section 7.3: missing {missing}, unknown {unknown}")
         rows = list(reader)
 
+    with db.transaction(conn):
+        return _load(conn, path, digest, rows, imported_by)
+
+
+def _load(conn, path, digest, rows, imported_by):
     cursor = conn.execute(
         """INSERT INTO purchase_imports (file_name, file_sha256, imported_by, imported_at, accepted, rejected)
            VALUES (?, ?, ?, ?, 0, 0)""",
@@ -92,7 +98,6 @@ def import_csv(conn, path, imported_by):
     audit.log(conn, imported_by.strip(), "import_purchases", f"import-{import_id}",
               f"{os.path.basename(path)}: {accepted} lines loaded, {len(rejected)} rejected"
               + "".join(f"; row {r['row_number']}: {r['reason']}" for r in rejected))
-    conn.commit()
     return import_id, accepted, rejected
 
 

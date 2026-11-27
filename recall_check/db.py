@@ -6,6 +6,7 @@ prototype needs nothing installed to store data.
 
 import os
 import sqlite3
+from contextlib import contextmanager
 
 DEFAULT_DB_PATH = os.path.join("data", "local", "recall.db")
 
@@ -147,6 +148,65 @@ CREATE TABLE IF NOT EXISTS worklist_lines (
     issued_at        TEXT NOT NULL
 );
 
+-- E10 access gate. Passwords are stored only as salted hashes.
+CREATE TABLE IF NOT EXISTS users (
+    name          TEXT PRIMARY KEY CHECK (length(trim(name)) > 0),
+    role          TEXT NOT NULL CHECK (role IN ('manager', 'floor')),
+    salt          TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    active        INTEGER NOT NULL DEFAULT 1,
+    created_at    TEXT NOT NULL
+);
+
+-- E7 coordinator. A recall marked stale by a later notice that expands it (FR-11).
+-- The earlier worklist is kept as it was; this row names what changed.
+CREATE TABLE IF NOT EXISTS stale_marks (
+    notice_id      TEXT NOT NULL REFERENCES notices(notice_id),
+    superseded_by  TEXT NOT NULL REFERENCES notices(notice_id),
+    marked_at      TEXT NOT NULL,
+    prior_status   TEXT NOT NULL,
+    added_codes    TEXT NOT NULL,
+    removed_codes  TEXT NOT NULL,
+    affected_lines TEXT NOT NULL,
+    UNIQUE (notice_id, superseded_by)
+);
+
+CREATE TABLE IF NOT EXISTS closures (
+    notice_id TEXT PRIMARY KEY REFERENCES notices(notice_id),
+    person    TEXT NOT NULL,
+    closed_at TEXT NOT NULL,
+    summary   TEXT NOT NULL,
+    note      TEXT
+);
+
+-- Offline worklist (NFR-13). Each export is a file a floor device can use
+-- with no connection; outcomes come back as a file and are synchronized.
+CREATE TABLE IF NOT EXISTS offline_exports (
+    export_id   TEXT PRIMARY KEY,
+    exported_by TEXT NOT NULL,
+    exported_at TEXT NOT NULL,
+    line_ids    TEXT NOT NULL
+);
+
+-- An offline outcome that disagrees with one already recorded. Both are kept
+-- and the manager decides which stands.
+CREATE TABLE IF NOT EXISTS outcome_conflicts (
+    conflict_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    worklist_line_id INTEGER NOT NULL REFERENCES worklist_lines(worklist_line_id),
+    export_id        TEXT NOT NULL,
+    recorded_outcome TEXT NOT NULL,
+    recorded_by      TEXT NOT NULL,
+    offline_outcome  TEXT NOT NULL,
+    offline_by       TEXT NOT NULL,
+    offline_at       TEXT NOT NULL,
+    offline_note     TEXT,
+    synced_by        TEXT NOT NULL,
+    synced_at        TEXT NOT NULL,
+    resolved_by      TEXT,
+    resolved_at      TEXT,
+    resolution       TEXT
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     entry_id  INTEGER PRIMARY KEY AUTOINCREMENT,
     ts        TEXT NOT NULL,
@@ -175,3 +235,20 @@ def connect(path=DEFAULT_DB_PATH):
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
     return conn
+
+
+@contextmanager
+def transaction(conn):
+    """Commit everything inside the block together, or nothing.
+
+    If any step fails, including the audit log write, every change in the
+    block is rolled back, so an action that cannot be logged does not take
+    effect (report Section 7.7).
+    """
+    try:
+        yield conn
+    except BaseException:
+        conn.rollback()
+        raise
+    else:
+        conn.commit()

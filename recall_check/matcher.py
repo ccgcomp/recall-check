@@ -23,7 +23,7 @@ never records that a store is unaffected or clear.
 import json
 import re
 
-from . import audit
+from . import audit, db
 
 MATCHER_VERSION = "m1"
 ACTOR = f"E5 rule-based matcher {MATCHER_VERSION}"
@@ -229,7 +229,7 @@ def values_for(conn, notice_id):
         "SELECT * FROM extracted_values WHERE notice_id = ? ORDER BY span_start", (notice_id,))]
 
 
-MATCHABLE = ("Extracted", "In review", NO_CANDIDATE)
+MATCHABLE = ("Extracted", "In review", NO_CANDIDATE, "Worklist issued")
 
 
 def match_notice(conn, notice_id):
@@ -239,6 +239,11 @@ def match_notice(conn, notice_id):
         raise KeyError(f"notice {notice_id} is not registered")
     if notice["case_status"] not in MATCHABLE:
         return {"notice_id": notice_id, "skipped": f"case status is {notice['case_status']}"}
+    with db.transaction(conn):
+        return _match(conn, notice, notice_id)
+
+
+def _match(conn, notice, notice_id):
     values = values_for(conn, notice_id)
     lines = [dict(r) for r in conn.execute("SELECT * FROM purchase_lines ORDER BY line_id")]
     known = {r[0] for r in conn.execute("SELECT line_id FROM candidates WHERE notice_id = ?", (notice_id,))}
@@ -276,7 +281,6 @@ def match_notice(conn, notice_id):
                      ("In review" if total else NO_CANDIDATE, notice_id))
     audit.log(conn, ACTOR, "match", notice_id,
               f"compared {len(lines)} purchase lines: {added} new candidate(s); {result_text}")
-    conn.commit()
     return {"notice_id": notice_id, "added": added, "total": total, "result": result_text}
 
 

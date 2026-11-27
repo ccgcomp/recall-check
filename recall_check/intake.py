@@ -10,7 +10,7 @@ import os
 import urllib.parse
 import urllib.request
 
-from . import audit
+from . import access, audit, db
 
 OPENFDA_URL = "https://api.fda.gov/food/enforcement.json"
 NOT_STATED = "not stated"
@@ -57,6 +57,10 @@ def register_upload(conn, notice_id, text, uploaded_by, recalling_firm=NOT_STATE
     """Register a notice the manager uploads, for example one a distributor emailed."""
     if not uploaded_by:
         raise IntakeError("an uploaded notice must name the person who uploaded it")
+    uploaded_by = access.require(conn, uploaded_by, "upload_notice")
+    if expands_notice_id and not conn.execute("SELECT 1 FROM notices WHERE notice_id = ?",
+                                              (expands_notice_id,)).fetchone():
+        raise IntakeError(f"{expands_notice_id} is not registered, so this notice cannot expand it")
     return _register(
         conn,
         notice_id=notice_id,
@@ -84,17 +88,18 @@ def _register(conn, notice_id, source, channel, recall_number, recalling_firm,
         return notice_id  # already registered; registering twice changes nothing
     original = raw_text if raw_text is not None else build_original_text(
         product_description, code_info, reason)
-    conn.execute(
-        """INSERT INTO notices (notice_id, source, channel, received_at, recall_number,
-               recalling_firm, classification, status, initiation_date,
-               product_description, code_info, original_text, expands_notice_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (notice_id, source, channel, audit.now(), recall_number, recalling_firm,
-         classification, status, initiation_date, product_description, code_info,
-         original, expands_notice_id),
-    )
-    audit.log(conn, ACTOR, "register_notice", notice_id, f"{channel} from {source}")
-    conn.commit()
+    with db.transaction(conn):
+        conn.execute(
+            """INSERT INTO notices (notice_id, source, channel, received_at, recall_number,
+                   recalling_firm, classification, status, initiation_date,
+                   product_description, code_info, original_text, expands_notice_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (notice_id, source, channel, audit.now(), recall_number, recalling_firm,
+             classification, status, initiation_date, product_description, code_info,
+             original, expands_notice_id),
+        )
+        audit.log(conn, ACTOR, "register_notice", notice_id, f"{channel} from {source}"
+                  + (f"; expands {expands_notice_id}" if expands_notice_id else ""))
     return notice_id
 
 

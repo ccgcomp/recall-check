@@ -4,6 +4,7 @@ Expected results were worked out by hand from the notice text and the
 purchase rows below, never taken from the code under test (report Section 8.3).
 """
 
+import http.cookiejar
 import json
 import os
 import tempfile
@@ -14,6 +15,8 @@ import urllib.parse
 import urllib.request
 
 from recall_check import audit, db, extract, intake, matcher, purchases, review, web, worklist
+
+from tests.support import PASSWORD, add_users
 
 HEADER = ",".join(purchases.COLUMNS)
 
@@ -89,6 +92,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.conn = db.connect(":memory:")
+        add_users(self.conn)
         for notice_id, (product, codes, items) in {
             "T-COOKIES": COOKIES, "T-CREMA": CREMA, "T-MOONCAKE": MOONCAKE,
             "T-SEASONING": SEASONING, "T-YOGURT": YOGURT,
@@ -328,6 +332,7 @@ class ReviewScreenTests(Base):
         self.conn.close()
         self.path = os.path.join(self.tmp.name, "screen.db")
         self.conn = db.connect(self.path)
+        add_users(self.conn)
         text = intake.build_original_text(*COOKIES[:2])
         intake.register_upload(self.conn, "T-COOKIES", text, "Test Manager", classification="Class I")
         extract.extract_notice(self.conn, "T-COOKIES", FakeExtractor(COOKIES[2]))
@@ -336,23 +341,33 @@ class ReviewScreenTests(Base):
         self.server = web.serve(self.path, port=0)
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.browser = self.sign_in("Ana")
 
     def tearDown(self):
         self.server.shutdown()
         self.server.server_close()
         super().tearDown()
 
-    def get(self, path):
-        with urllib.request.urlopen(self.base + path) as response:
+    def sign_in(self, name, password=PASSWORD):
+        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        data = urllib.parse.urlencode({"name": name, "password": password}).encode()
+        try:
+            browser.open(self.base + "/login", data=data)
+        except urllib.error.HTTPError:
+            pass
+        return browser
+
+    def get(self, path, browser=None):
+        with (browser or self.browser).open(self.base + path) as response:
             return response.read().decode("utf-8")
 
-    def post(self, path, fields):
+    def post(self, path, fields, browser=None):
         data = urllib.parse.urlencode(fields).encode()
         try:
-            with urllib.request.urlopen(self.base + path, data=data) as response:
-                return response.status
+            with (browser or self.browser).open(self.base + path, data=data) as response:
+                return response.status, response.read().decode("utf-8")
         except urllib.error.HTTPError as problem:
-            return problem.code
+            return problem.code, problem.read().decode("utf-8")
 
     def test_pages_load(self):
         for path in ("/", "/worklist", "/purchases", "/audit"):
@@ -366,19 +381,37 @@ class ReviewScreenTests(Base):
         self.assertIn('<mark class="c">740235500110</mark>', body)
         self.assertIn("Compared and set aside", body)
 
-    def test_decision_without_name_is_refused(self):
+    def test_signed_out_visitor_sees_only_the_sign_in_page(self):
+        anonymous = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.assertIn("Sign in", self.get("/notice/T-COOKIES", anonymous))
         cid = self.candidate("T-COOKIES", 1)["candidate_id"]
-        status = self.post("/decide", {"candidate_id": cid, "outcome": "Confirmed", "person": ""})
-        self.assertEqual(status, 400)
+        _, body = self.post("/decide", {"candidate_id": cid, "outcome": "Confirmed"}, anonymous)
+        self.assertIn("Sign in", body)
         self.assertEqual(self.candidate("T-COOKIES", 1)["status"], "Pending")
 
-    def test_decision_with_name_is_recorded_and_line_appears(self):
+    def test_wrong_password_is_refused(self):
+        stranger = self.sign_in("Ana", "not-the-password")
+        self.assertIn("Sign in", self.get("/", stranger))
+
+    def test_decision_is_recorded_under_the_signed_in_name(self):
         cid = self.candidate("T-COOKIES", 1)["candidate_id"]
-        status = self.post("/decide", {"candidate_id": cid, "outcome": "Confirmed", "person": "Ana",
-                                       "back": "/worklist"})
+        status, _ = self.post("/decide", {"candidate_id": cid, "outcome": "Confirmed", "person": "Someone Else",
+                                          "back": "/worklist"})
         self.assertEqual(status, 200)  # followed the redirect to the worklist
         self.assertEqual(self.candidate("T-COOKIES", 1)["status"], "Confirmed")
+        person = self.conn.execute("SELECT person FROM decisions").fetchone()[0]
+        self.assertEqual(person, "Ana")
         self.assertIn("Aisle 7", self.get("/worklist"))
+
+    def test_floor_role_cannot_decide_or_see_purchases(self):
+        floor = self.sign_in("Ben")
+        cid = self.candidate("T-COOKIES", 1)["candidate_id"]
+        status, _ = self.post("/decide", {"candidate_id": cid, "outcome": "Confirmed"}, floor)
+        self.assertEqual(status, 403)
+        self.assertEqual(self.candidate("T-COOKIES", 1)["status"], "Pending")
+        with self.assertRaises(urllib.error.HTTPError):
+            self.get("/purchases", floor)
+        self.assertIn("Shelf-check worklist", self.get("/worklist", floor))
 
     def test_page_text_is_escaped(self):
         self.conn.execute("UPDATE purchase_lines SET description = '<script>x</script>' WHERE row_number = 2")

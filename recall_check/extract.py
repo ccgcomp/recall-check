@@ -22,7 +22,7 @@ import shutil
 import subprocess
 import tempfile
 
-from . import audit
+from . import audit, coordinator, db
 
 PROMPT_VERSION = "p1"
 VALUE_TYPES = {"upc", "lot", "date", "date_range", "pack_size", "brand", "product_name", "other_code"}
@@ -230,6 +230,12 @@ def extract_notice(conn, notice_id, extractor, record_folder=None):
         return _route_to_manager(conn, notice_id, f"extraction unavailable: {problem}")
 
     kept, dropped, unread = validate(original, data)
+    with db.transaction(conn):
+        result = _store(conn, notice_id, extractor, record_folder, original, raw, kept, dropped, unread)
+    return result
+
+
+def _store(conn, notice_id, extractor, record_folder, original, raw, kept, dropped, unread):
     certainty = "lower" if not any(v["type"] in ("upc", "other_code") for v in kept) else "standard"
     for value in kept:
         conn.execute(
@@ -263,7 +269,9 @@ def extract_notice(conn, notice_id, extractor, record_folder=None):
     else:
         _set_status(conn, notice_id, "Extracted")
         result = {"notice_id": notice_id, "status": "Extracted"}
-    conn.commit()
+        stale = coordinator.mark_stale(conn, notice_id)
+        if stale:
+            result["marked_stale"] = stale
     result.update({"kept": len(kept), "dropped": len(dropped), "uninterpreted_share": share})
     return result
 

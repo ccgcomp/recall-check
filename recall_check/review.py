@@ -9,7 +9,7 @@ to the worklist composer (E9).
 
 import json
 
-from . import audit, worklist
+from . import access, audit, db, worklist
 
 OUTCOMES = ("Confirmed", "Rejected", "Needs-check-on-shelf")
 
@@ -46,9 +46,9 @@ def decide(conn, candidate_id, outcome, person, note=""):
     Each candidate is decided once, so the record cannot be rewritten after
     the fact. Correcting a wrong decision is not built in the prototype.
     """
-    person = (person or "").strip()
-    if not person:
+    if not (person or "").strip():
         raise DecisionError("a decision must name the person making it")
+    person = access.require(conn, person, "decide")
     if outcome not in OUTCOMES:
         raise DecisionError(f"outcome must be one of {', '.join(OUTCOMES)}")
     row = conn.execute("SELECT * FROM candidates WHERE candidate_id = ?", (candidate_id,)).fetchone()
@@ -57,6 +57,11 @@ def decide(conn, candidate_id, outcome, person, note=""):
     if row["status"] != "Pending":
         raise DecisionError(f"candidate {candidate_id} was already decided: {row['status']}")
 
+    with db.transaction(conn):
+        return _record(conn, row, candidate_id, outcome, person, note)
+
+
+def _record(conn, row, candidate_id, outcome, person, note):
     when = audit.now()
     conn.execute("INSERT INTO decisions (candidate_id, outcome, person, decided_at, note) VALUES (?, ?, ?, ?, ?)",
                  (candidate_id, outcome, person, when, note or None))
@@ -66,7 +71,6 @@ def decide(conn, candidate_id, outcome, person, note=""):
     line_id = None
     if outcome in ("Confirmed", "Needs-check-on-shelf"):
         line_id = worklist.compose(conn, candidate_id)
-    conn.commit()
     return line_id
 
 
