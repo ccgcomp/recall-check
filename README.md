@@ -88,7 +88,7 @@ To start over, delete `data/local/recall.db`.
 python -m unittest -v
 ```
 
-81 tests, including the five end-to-end scenarios SC-1 to SC-5 in `tests/test_scenarios.py` and a test that runs the review page over HTTP. They need no network and no Claude account.
+81 tests, including the five end-to-end scenarios SC-1 to SC-5 in `tests/test_scenarios.py` and a test that runs the review page over HTTP. They need no network and no Claude account. The hand spot check of the AI's extraction on six real notices, required by NFR-5, is in [docs/SPOT_CHECK.md](docs/SPOT_CHECK.md).
 
 ## Data
 Recall notices are public records from the [openFDA food enforcement endpoint](https://open.fda.gov/apis/food/enforcement/). Store purchase records in `data/store/purchases_sample.csv` are made up. Some rows are written to match the real notices, some are near misses, and two are deliberately invalid to show rejected rows. Made-up product codes start with 2. GS1 reserves that prefix for restricted circulation numbers, which are not global product codes, so these codes do not point at a real brand's product ([GS1 summary of prefixes 02 and 20 to 29](https://www.gs1.org/docs/barcodes/SummaryOfGS1MOPrefixes20-29.pdf)). `data/samples/expansion-H-0088.txt` is a made-up expansion notice for scenario SC-5, and its replay answer in `data/extractions` was written by hand, not by Claude. No real store data, personal data, credentials or keys are stored in this repository; users and their password hashes live only in the local database, which is not committed.
