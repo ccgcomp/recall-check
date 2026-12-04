@@ -1,9 +1,15 @@
 # Recall Shelf-Check
 
+[![tests](https://github.com/ccgcomp/recall-check/actions/workflows/tests.yml/badge.svg)](https://github.com/ccgcomp/recall-check/actions/workflows/tests.yml)
+
 AI-assisted recall notice matching for store-level shelf checks. CEN 4010 Final Project, Cody Graham.
 
 ## Purpose
 When a store receives a food recall notice, nothing connects the notice to what is on its shelves. This prototype reads the product codes, lot codes and dates from a recall notice, matches them against the store's purchase records, and gives a named person a shelf-check worklist to confirm. It never decides that a product is safe, never tells a store it is clear, and contacts no one outside the store.
+
+![A shelf-check worklist line in the review workbench: where the item is stocked, the codes to look for with the notice text each came from, and buttons to record what the shelf held](docs/screenshots/review-workbench.png)
+
+*A worklist line in the review workbench, from the demo.*
 
 ## Architecture
 Built on the Document Intelligence pipeline from the CEN 4010 Guide to Canonical Architectures, with case follow-through from the Case and Workflow pipeline. The full design is in the Solution Design Report.
